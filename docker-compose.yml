@@ -1,0 +1,29 @@
+services:
+  knowledge-base-qa:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      # Replace with actual codebase paths for read-only mounting
+      # - /path/to/project-a:/mnt/codebases/project-a:ro
+      # - /path/to/project-b:/mnt/codebases/project-b:ro
+      - ./data:/app/data
+    environment:
+      - ANTHROPIC_API_KEY=onecli_placeholder
+      - HTTPS_PROXY=http://onecli-gateway:10255
+      - CODEBASE_PATHS=
+    depends_on:
+      - onecli-gateway
+
+  onecli-gateway:
+    image: ghcr.io/onecli/onecli:latest
+    ports:
+      - "10254:10254"
+      - "10255:10255"
+    volumes:
+      - onecli-data:/data
+    environment:
+      - SECRET_ENCRYPTION_KEY=${SECRET_ENCRYPTION_KEY:-}
+
+volumes:
+  onecli-data:
