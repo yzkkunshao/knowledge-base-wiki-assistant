@@ -8,6 +8,7 @@ import { useWebSocket } from './hooks/useWebSocket';
 import ThreeColumnLayout from './components/ThreeColumnLayout';
 import { ProjectStatusBadge } from './components/ProjectStatusBadge';
 import { ShareButton } from './components/ShareButton';
+import { FeedbackPanel } from './components/FeedbackPanel';
 
 export default function App() {
   const { send, sessionId } = useWebSocket();
@@ -71,13 +72,18 @@ export default function App() {
         <ProjectStatusBadge />
         <ShareButton />
       </div>
-      <div style={{ flex: 1, overflow: 'hidden' }}>
-        <ThreeColumnLayout
-          onSendMessage={handleSendMessage}
-          onExecuteAction={handleExecuteAction}
-          onSelectFile={handleSelectFile}
-          onSelectCodebase={handleSelectCodebase}
-        />
+      <div style={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
+        <div style={{ flex: 1 }}>
+          <ThreeColumnLayout
+            onSendMessage={handleSendMessage}
+            onExecuteAction={handleExecuteAction}
+            onSelectFile={handleSelectFile}
+            onSelectCodebase={handleSelectCodebase}
+          />
+        </div>
+        <div style={{ width: '240px', borderLeft: '1px solid #e5e7eb', overflowY: 'auto', background: '#fafafa' }}>
+          <FeedbackPanel />
+        </div>
       </div>
     </div>
   );

@@ -4,6 +4,8 @@ import { messagesAtom, sessionIdAtom, isConnectedAtom, type Message, type Action
 import { codebasesAtom, fileTreeAtom, fileContentAtom, selectedCodebaseAtom } from '../atoms/fileExplorer';
 import { actionInstancesAtom } from '../atoms/actions';
 import { listenersAtom, listenerLogsAtom, type ListenerLogEntry } from '../atoms/listeners';
+import { projectStatusAtom } from '../atoms/project';
+import { feedbacksAtom, type Feedback } from '../atoms/feedback';
 
 export function useWebSocket() {
   const wsRef = useRef<WebSocket | null>(null);
@@ -17,6 +19,8 @@ export function useWebSocket() {
   const setActionInstances = useSetAtom(actionInstancesAtom);
   const setListeners = useSetAtom(listenersAtom);
   const setListenerLogs = useSetAtom(listenerLogsAtom);
+  const setProjectStatus = useSetAtom(projectStatusAtom);
+  const setFeedbacks = useSetAtom(feedbacksAtom);
 
   const connect = useCallback(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -124,6 +128,24 @@ export function useWebSocket() {
             }));
             break;
 
+          case 'project_status_changed':
+            setProjectStatus(msg.newStatus);
+            break;
+
+          case 'feedback_created':
+            setFeedbacks((prev: Feedback[]) => [msg.feedback, ...prev]);
+            break;
+
+          case 'feedback_status_changed':
+            setFeedbacks((prev: Feedback[]) =>
+              prev.map(fb => fb.id === msg.feedbackId ? { ...fb, status: msg.newStatus } : fb)
+            );
+            break;
+
+          case 'session_shared':
+            console.log('Session shared:', msg.shareToken);
+            break;
+
           case 'error':
             console.error('Server error:', msg.error);
             break;
@@ -139,7 +161,7 @@ export function useWebSocket() {
     };
 
     wsRef.current = ws;
-  }, [setMessages, setSessionId, setIsConnected, setCodebases, setFileTree, setFileContent, selectedCodebase, setActionInstances]);
+  }, [setMessages, setSessionId, setIsConnected, setCodebases, setFileTree, setFileContent, selectedCodebase, setActionInstances, setProjectStatus, setFeedbacks]);
 
   useEffect(() => {
     connect();
