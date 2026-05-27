@@ -8,6 +8,7 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    host:'0.0.0.0',
     port: 5173,
     proxy: {
       '/ws': 'ws://localhost:3000',

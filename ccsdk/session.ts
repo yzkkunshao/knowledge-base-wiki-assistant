@@ -4,6 +4,13 @@ import { AIClient } from "./ai-client";
 import type { ActionsManager } from "./actions-manager";
 import type { ActionInstance } from "../agent/custom_scripts/types";
 
+// 用独立 Map 跟踪 client→sessionId，不依赖 ws.data（Hono adapter 不保证 ws.data 可写）
+const clientSessionMap = new WeakMap<WSClient, string>();
+
+export function getClientSessionId(client: WSClient): string | undefined {
+  return clientSessionMap.get(client);
+}
+
 export class Session {
   public readonly id: string;
   private queryPromise: Promise<void> | null = null;
@@ -66,7 +73,7 @@ export class Session {
 
   subscribe(client: WSClient) {
     this.subscribers.add(client);
-    client.data.sessionId = this.id;
+    clientSessionMap.set(client, this.id);
 
     client.send(JSON.stringify({
       type: 'session_info',

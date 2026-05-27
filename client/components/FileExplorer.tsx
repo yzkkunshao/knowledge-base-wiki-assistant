@@ -1,48 +1,56 @@
-import React, { useEffect } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
-import { codebasesAtom, selectedCodebaseAtom, fileTreeAtom } from '../atoms/fileExplorer';
+import React, { useEffect, useCallback } from 'react';
+import { useAtom, useSetAtom } from 'jotai';
+import { fileListAtom, currentFileAtom, currentFileContentAtom, expandedDirsAtom } from '../atoms/fileExplorer';
 import FileTree from './FileTree';
 
-interface Props {
-  onSelectFile: (codebaseId: string, filePath: string) => void;
-  onSelectCodebase: (codebaseId: string) => void;
-}
+export default function FileExplorer() {
+  const [files, setFiles] = useAtom(fileListAtom);
+  const [currentFile, setCurrentFile] = useAtom(currentFileAtom);
+  const setContent = useSetAtom(currentFileContentAtom);
+  const setExpandedDirs = useSetAtom(expandedDirsAtom);
 
-export default function FileExplorer({ onSelectFile, onSelectCodebase }: Props) {
-  const codebases = useAtomValue(codebasesAtom);
-  const [selectedCodebase, setSelectedCodebase] = useAtom(selectedCodebaseAtom);
-  const fileTree = useAtomValue(fileTreeAtom);
+  // 加载文件列表
+  useEffect(() => {
+    fetch('/api/files')
+      .then(r => r.json())
+      .then((data: string[]) => {
+        setFiles(data);
+        // 自动展开根目录
+        setExpandedDirs((prev: Set<string>) => {
+          const next = new Set<string>(prev);
+          const rootDirs = new Set<string>();
+          for (const f of data) {
+            const parts = f.split('/');
+            if (parts.length > 1) rootDirs.add(parts[0]);
+          }
+          rootDirs.forEach(d => next.add(d));
+          return next;
+        });
+      })
+      .catch(() => {});
+  }, [setFiles, setExpandedDirs]);
 
-  const handleCodebaseChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const id = e.target.value;
-    setSelectedCodebase(id);
-    onSelectCodebase(id);
-  };
+  // 点击文件：加载内容
+  const handleFileClick = useCallback(async (filePath: string) => {
+    setCurrentFile(filePath);
+    try {
+      const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+      const res = await fetch(`/api/files/${encodedPath}`);
+      const content = await res.text();
+      setContent(content);
+    } catch {
+      setContent('');
+    }
+  }, [setCurrentFile, setContent]);
 
   return (
     <div className="file-explorer">
       <div className="explorer-header">文件目录</div>
-      <select
-        className="codebase-select"
-        value={selectedCodebase || ''}
-        onChange={handleCodebaseChange}
-      >
-        <option value="">选择项目...</option>
-        {codebases.map(cb => (
-          <option key={cb.id} value={cb.id}>{cb.name}</option>
-        ))}
-      </select>
-      <div className="file-tree-container">
-        {fileTree.length > 0 ? (
-          <FileTree
-            nodes={fileTree}
-            codebaseId={selectedCodebase || ''}
-            onSelectFile={onSelectFile}
-          />
-        ) : (
-          <p className="empty-state">选择 codebase 查看文件</p>
-        )}
-      </div>
+      {files.length > 0 ? (
+        <FileTree files={files} onFileClick={handleFileClick} />
+      ) : (
+        <p className="empty-state">加载中...</p>
+      )}
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useSetAtom, useAtom } from 'jotai';
-import { messagesAtom, sessionIdAtom, isConnectedAtom, type Message, type ActionInstance } from '../atoms/session';
-import { codebasesAtom, fileTreeAtom, fileContentAtom, selectedCodebaseAtom } from '../atoms/fileExplorer';
+import { messagesAtom, sessionIdAtom, isConnectedAtom, type Message } from '../atoms/session';
 import { actionInstancesAtom } from '../atoms/actions';
 import { listenersAtom, listenerLogsAtom, type ListenerLogEntry } from '../atoms/listeners';
 import { projectStatusAtom } from '../atoms/project';
@@ -12,10 +11,6 @@ export function useWebSocket() {
   const setMessages = useSetAtom(messagesAtom);
   const [sessionId, setSessionId] = useAtom(sessionIdAtom);
   const setIsConnected = useSetAtom(isConnectedAtom);
-  const setCodebases = useSetAtom(codebasesAtom);
-  const setFileTree = useSetAtom(fileTreeAtom);
-  const setFileContent = useSetAtom(fileContentAtom);
-  const [selectedCodebase] = useAtom(selectedCodebaseAtom);
   const setActionInstances = useSetAtom(actionInstancesAtom);
   const setListeners = useSetAtom(listenersAtom);
   const setListenerLogs = useSetAtom(listenerLogsAtom);
@@ -45,13 +40,11 @@ export function useWebSocket() {
             setMessages((prev: Message[]) => {
               const last = prev[prev.length - 1];
               if (last && last.type === 'assistant' && last.id === 'streaming') {
-                // Append to streaming message
                 return [
                   ...prev.slice(0, -1),
                   { ...last, content: last.content + msg.content },
                 ];
               }
-              // New assistant message
               return [...prev, {
                 id: 'streaming',
                 type: 'assistant',
@@ -77,7 +70,6 @@ export function useWebSocket() {
             break;
 
           case 'action_instances':
-            // Attach actions to the last assistant message
             setMessages((prev: Message[]) => {
               const updated = [...prev];
               for (let i = updated.length - 1; i >= 0; i--) {
@@ -102,18 +94,6 @@ export function useWebSocket() {
             }]);
             break;
 
-          case 'codebase_list':
-            setCodebases(msg.codebases);
-            break;
-
-          case 'file_tree':
-            setFileTree(msg.tree);
-            break;
-
-          case 'file_content':
-            setFileContent(msg.content);
-            break;
-
           case 'listener_list':
             setListeners(msg.listeners);
             break;
@@ -124,7 +104,7 @@ export function useWebSocket() {
               [msg.log.listenerId]: [
                 ...(prev[msg.log.listenerId] || []),
                 msg.log,
-              ].slice(-100), // 保留最近 100 条
+              ].slice(-100),
             }));
             break;
 
@@ -161,7 +141,7 @@ export function useWebSocket() {
     };
 
     wsRef.current = ws;
-  }, [setMessages, setSessionId, setIsConnected, setCodebases, setFileTree, setFileContent, selectedCodebase, setActionInstances, setProjectStatus, setFeedbacks]);
+  }, [setMessages, setSessionId, setIsConnected, setActionInstances, setProjectStatus, setFeedbacks]);
 
   useEffect(() => {
     connect();

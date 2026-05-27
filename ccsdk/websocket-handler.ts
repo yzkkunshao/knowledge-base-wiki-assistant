@@ -12,6 +12,7 @@ export class WebSocketHandler {
   private db: Database;
   private sessions: Map<string, Session> = new Map();
   private clients: Map<string, WSClient> = new Map();
+  private clientSessions: Map<WSClient, string> = new Map();
   private actionsManager?: ActionsManager;
   private uiStateManager?: UIStateManager;
   private componentManager?: ComponentManager;
@@ -48,9 +49,8 @@ export class WebSocketHandler {
   onOpen(ws: WSClient) {
     const clientId = `client_${++this.clientIdCounter}`;
     this.clients.set(clientId, ws);
-    ws.data = { sessionId: '' };
+    this.clientSessions.set(ws, '');
 
-    // Send initial data
     ws.send(JSON.stringify({
       type: 'codebase_list',
       codebases: this.getCodebases()
@@ -94,7 +94,7 @@ export class WebSocketHandler {
   onClose(ws: WSClient) {
     for (const [clientId, client] of this.clients) {
       if (client === ws) {
-        const sessionId = client.data.sessionId;
+        const sessionId = this.clientSessions.get(ws);
         if (sessionId) {
           const session = this.sessions.get(sessionId);
           if (session) {
@@ -104,6 +104,7 @@ export class WebSocketHandler {
             }
           }
         }
+        this.clientSessions.delete(ws);
         this.clients.delete(clientId);
         console.log(`Client disconnected: ${clientId}`);
         break;
@@ -121,6 +122,13 @@ export class WebSocketHandler {
     if (msg.newConversation) {
       session.endConversation();
     }
+
+    // 回显用户消息，确保聊天面板可见
+    ws.send(JSON.stringify({
+      type: 'user_message',
+      content: msg.content,
+      sessionId,
+    }));
 
     session.addUserMessage(msg.content);
   }
@@ -189,9 +197,10 @@ export class WebSocketHandler {
   // ─── Session management ────────────────────────────
 
   private getOrCreateSessionId(ws: WSClient): string {
-    if (ws.data.sessionId) return ws.data.sessionId;
+    const existing = this.clientSessions.get(ws);
+    if (existing) return existing;
     const sessionId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    ws.data.sessionId = sessionId;
+    this.clientSessions.set(ws, sessionId);
     return sessionId;
   }
 

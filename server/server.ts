@@ -1,10 +1,12 @@
 import "dotenv/config";
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { config } from "./config";
 import { createBunWebSocket } from 'hono/bun';
 import { serveStatic } from 'hono/bun';
-import { readdir, stat, readFile } from 'fs/promises';
-import { join, relative } from 'path';
+import { readdir, stat, readFile, mkdir, writeFile } from 'fs/promises';
+import { readdirSync, readFileSync } from 'fs';
+import { join, relative, resolve, sep } from 'path';
 import type { WSClient } from '../ccsdk/types';
 import { WebSocketHandler } from '../ccsdk/websocket-handler';
 import { ActionsManager } from '../ccsdk/actions-manager';
@@ -211,8 +213,54 @@ app.get('/api/project', (c) => {
   return c.json(project || { id: 'default', status: 'developing' });
 });
 
+// ─── File Browsing API (基于 PROJECT_MOUNT_PATH) ─────
+const resolvedMount = resolve(config.mountPath);
+const EXCLUDED_DIRS = new Set(['feedbacks', '.env', 'node_modules', '.git']);
+
+function validateFilePath(relativePath: string): string {
+  const fullPath = resolve(resolvedMount, relativePath);
+  if (!fullPath.startsWith(resolvedMount + sep) && fullPath !== resolvedMount) {
+    throw new Error(`路径越界: ${relativePath}`);
+  }
+  return fullPath;
+}
+
+function listFilesFlat(): string[] {
+  const results: string[] = [];
+  function walk(dir: string, prefix: string) {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (EXCLUDED_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+      const fullPath = join(dir, entry.name);
+      const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(fullPath, relPath);
+      else if (entry.isFile()) results.push(relPath);
+    }
+  }
+  walk(resolvedMount, '');
+  return results;
+}
+
+app.get('/api/files', (c) => {
+  try {
+    return c.json(listFilesFlat());
+  } catch (e: any) {
+    return c.json({ error: e.message }, 500);
+  }
+});
+
+app.get('/api/files/:path{.+}', (c) => {
+  try {
+    const filePath = validateFilePath(c.req.param('path'));
+    const content = readFileSync(filePath, 'utf-8');
+    return c.text(content);
+  } catch (e: any) {
+    return c.json({ error: '文件不存在' }, 404);
+  }
+});
+
 // ─── Feedback API ────────────────────────────────────
-const projectMountPath = process.env.PROJECT_MOUNT_PATH || '';
+const projectMountPath = config.mountPath;
 const feedbackManager = projectMountPath ? new FeedbackManager(projectMountPath) : null;
 
 app.get('/api/feedbacks', (c) => {
@@ -339,9 +387,9 @@ app.get('/*', serveStatic({ root: './client/dist' }));
 // ─── Startup ─────────────────────────────────────────
 (async () => {
   // 初始化项目
-  const projectStatus = (process.env.PROJECT_STATUS || 'developing') as ProjectStatus;
-  const projectName = process.env.PROJECT_NAME || '未命名项目';
-  const projectMountPath = process.env.PROJECT_MOUNT_PATH || '';
+  const projectStatus = (config.projectStatus ) as ProjectStatus;
+  const projectName = config.projectName ;
+  const projectMountPath = config.mountPath;
 
   dbManager.upsertProject('default', projectName, projectMountPath, projectStatus);
   console.log(`✅ Project initialized: ${projectName} (${projectStatus})`);
@@ -402,8 +450,7 @@ app.get('/*', serveStatic({ root: './client/dist' }));
 })();
 
 // ─── Launch ──────────────────────────────────────────
-const port = parseInt(process.env.PORT || '3000');
-Bun.serve({ fetch: app.fetch, websocket, port });
+Bun.serve({ fetch: app.fetch, websocket, port: config.port });
 
-console.log(`🚀 Knowledge-Base-QA running at http://localhost:${port}`);
-console.log(`   WebSocket: ws://localhost:${port}/ws`);
+console.log(`🚀 Knowledge-Base-QA running at http://localhost:${config.port}`);
+console.log(`   WebSocket: ws://localhost:${config.port}/ws`);

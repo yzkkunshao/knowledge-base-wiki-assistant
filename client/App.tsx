@@ -1,6 +1,5 @@
 import React, { useEffect, useCallback } from 'react';
-import { useSetAtom, useAtomValue } from 'jotai';
-import { selectedCodebaseAtom } from './atoms/fileExplorer';
+import { useSetAtom } from 'jotai';
 import { messagesAtom, sessionIdAtom } from './atoms/session';
 import { projectStatusAtom } from './atoms/project';
 import { feedbacksAtom } from './atoms/feedback';
@@ -12,7 +11,6 @@ import { FeedbackPanel } from './components/FeedbackPanel';
 
 export default function App() {
   const { send, sessionId } = useWebSocket();
-  const setSelectedCodebase = useSetAtom(selectedCodebaseAtom);
   const setMessages = useSetAtom(messagesAtom);
   const setProjectStatus = useSetAtom(projectStatusAtom);
   const setFeedbacks = useSetAtom(feedbacksAtom);
@@ -32,7 +30,7 @@ export default function App() {
         if (Array.isArray(data)) setFeedbacks(data);
       })
       .catch(() => {});
-  }, []);
+  }, [setProjectStatus, setFeedbacks]);
 
   const handleSendMessage = useCallback((content: string) => {
     send({
@@ -50,22 +48,6 @@ export default function App() {
     });
   }, [send, sessionId]);
 
-  const handleSelectFile = useCallback((codebaseId: string, filePath: string) => {
-    send({
-      type: 'get_file_content',
-      codebaseId,
-      filePath,
-    });
-  }, [send]);
-
-  const handleSelectCodebase = useCallback((codebaseId: string) => {
-    setSelectedCodebase(codebaseId);
-    send({
-      type: 'get_file_tree',
-      codebaseId,
-    });
-  }, [send, setSelectedCodebase]);
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 16px', borderBottom: '1px solid #e5e7eb', background: '#fff' }}>
@@ -77,8 +59,6 @@ export default function App() {
           <ThreeColumnLayout
             onSendMessage={handleSendMessage}
             onExecuteAction={handleExecuteAction}
-            onSelectFile={handleSelectFile}
-            onSelectCodebase={handleSelectCodebase}
           />
         </div>
         <div style={{ width: '240px', borderLeft: '1px solid #e5e7eb', overflowY: 'auto', background: '#fafafa' }}>
