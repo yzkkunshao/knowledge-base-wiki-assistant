@@ -13,6 +13,10 @@ import { UIStateManager } from '../ccsdk/ui-state-manager';
 import { ComponentManager } from '../ccsdk/component-manager';
 import { DatabaseManager } from '../database/database-manager';
 import { DATABASE_PATH } from '../database/config';
+import { invalidatePromptCache } from '../ccsdk/prompt-loader';
+import type { ProjectStatus } from '../ccsdk/prompt-loader';
+import { FeedbackManager } from '../ccsdk/feedback-manager';
+import { randomUUID } from "crypto";
 
 // ─── Initialize Managers ────────────────────────────
 const dbManager = DatabaseManager.getInstance();
@@ -164,11 +168,17 @@ app.get('/api/listener/:id/logs', async (c) => {
 app.post('/api/project/:id/status', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json<{ status: string; name?: string; triggeredBy?: string }>();
-  const validStatuses = ["developing", "testing", "released"];
+  const validStatuses: ProjectStatus[] = ["developing", "testing", "released"];
 
-  if (!validStatuses.includes(body.status)) {
+  if (!validStatuses.includes(body.status as ProjectStatus)) {
     return c.json({ error: `Invalid status. Must be one of: ${validStatuses.join(", ")}` }, 400);
   }
+
+  const oldStatus = dbManager.getProject(id)?.status || 'developing';
+
+  dbManager.updateProjectStatus(id, body.status);
+  invalidatePromptCache();
+  wsHandler.setProjectStatus(body.status);
 
   await listenersManager.triggerProjectStatusChange(
     id,
@@ -177,15 +187,147 @@ app.post('/api/project/:id/status', async (c) => {
     body.triggeredBy
   );
 
+  wsHandler.broadcast({
+    type: 'project_status_changed',
+    projectId: id,
+    oldStatus,
+    newStatus: body.status,
+  });
+
   return c.json({
     projectId: id,
-    currentStatus: listenersManager.getProjectStatus(id)
+    oldStatus,
+    newStatus: body.status,
   });
 });
 
 app.get('/api/project/:id/status', (c) => {
   const id = c.req.param('id');
   return c.json({ projectId: id, status: listenersManager.getProjectStatus(id) });
+});
+
+app.get('/api/project', (c) => {
+  const project = dbManager.getProject('default');
+  return c.json(project || { id: 'default', status: 'developing' });
+});
+
+// ─── Feedback API ────────────────────────────────────
+const projectMountPath = process.env.PROJECT_MOUNT_PATH || '';
+const feedbackManager = projectMountPath ? new FeedbackManager(projectMountPath) : null;
+
+app.get('/api/feedbacks', (c) => {
+  const feedbacks = dbManager.getFeedbacks('default');
+  return c.json(feedbacks);
+});
+
+app.post('/api/feedbacks', async (c) => {
+  if (!feedbackManager) return c.json({ error: 'No project mount path configured' }, 400);
+
+  const { content } = await c.req.json<{ content: string }>();
+  const id = randomUUID();
+  const filename = `${id}.md`;
+  const filePath = feedbackManager.writeFeedbackFile(filename, content);
+
+  dbManager.insertFeedback(id, 'default', filePath);
+
+  wsHandler.broadcast({
+    type: 'feedback_created',
+    feedback: { id, project_id: 'default', file_path: filePath, status: 'open' },
+  });
+
+  return c.json({ id, file_path: filePath, status: 'open' }, 201);
+});
+
+app.get('/api/feedbacks/:id', (c) => {
+  const feedback = dbManager.getFeedback(c.req.param('id'));
+  if (!feedback) return c.json({ error: 'Feedback not found' }, 404);
+
+  const filename = (feedback as any).file_path.replace('feedbacks/', '');
+  let content = '';
+  if (feedbackManager) {
+    try { content = feedbackManager.readFeedbackFile(filename); } catch { /* file may not exist */ }
+  }
+
+  return c.json({ ...(feedback as any), content });
+});
+
+app.patch('/api/feedbacks/:id/status', async (c) => {
+  const { status } = await c.req.json<{ status: string }>();
+  const validStatuses = ['open', 'addressed', 'closed'];
+  if (!validStatuses.includes(status)) {
+    return c.json({ error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` }, 400);
+  }
+
+  const feedback = dbManager.getFeedback(c.req.param('id'));
+  if (!feedback) return c.json({ error: 'Feedback not found' }, 404);
+
+  dbManager.updateFeedbackStatus(c.req.param('id'), status);
+
+  wsHandler.broadcast({
+    type: 'feedback_status_changed',
+    feedbackId: c.req.param('id'),
+    oldStatus: (feedback as any).status,
+    newStatus: status,
+  });
+
+  return c.json({ id: c.req.param('id'), status });
+});
+
+app.put('/api/feedbacks/:id', async (c) => {
+  if (!feedbackManager) return c.json({ error: 'No project mount path configured' }, 400);
+
+  const { content } = await c.req.json<{ content: string }>();
+  const feedback = dbManager.getFeedback(c.req.param('id'));
+  if (!feedback) return c.json({ error: 'Feedback not found' }, 404);
+
+  const filename = (feedback as any).file_path.replace('feedbacks/', '');
+  feedbackManager.updateFeedbackFile(filename, content);
+
+  return c.json({ id: c.req.param('id'), updated: true });
+});
+
+// ─── Session Share API ───────────────────────────────
+app.post('/api/sessions/:id/share', (c) => {
+  const sessionId = c.req.param('id');
+  const token = randomUUID();
+
+  const db = dbManager.getDatabase();
+  db.run('UPDATE sessions SET share_token = ?, updated_at = datetime(\'now\') WHERE id = ?', [token, sessionId]);
+
+  wsHandler.broadcast({
+    type: 'session_shared',
+    sessionId,
+    shareToken: token,
+  });
+
+  return c.json({ sessionId, shareToken: token, shareUrl: `/shared/${token}` });
+});
+
+app.get('/api/shared/:token', (c) => {
+  const token = c.req.param('token');
+  const db = dbManager.getDatabase();
+  const session = db.query('SELECT * FROM sessions WHERE share_token = ?').get(token) as any;
+  if (!session) return c.json({ error: 'Session not found' }, 404);
+
+  return c.json({
+    sessionId: session.id,
+    createdAt: session.created_at,
+  });
+});
+
+app.get('/api/sessions/:id', (c) => {
+  const sessionId = c.req.param('id');
+  const db = dbManager.getDatabase();
+  const session = db.query('SELECT * FROM sessions WHERE id = ?').get(sessionId) as any;
+  if (!session) return c.json({ error: 'Session not found' }, 404);
+
+  return c.json({
+    id: session.id,
+    sdkSessionId: session.sdk_session_id,
+    messageCount: session.message_count,
+    shareToken: session.share_token,
+    createdAt: session.created_at,
+  });
 });
 
 // Health check
@@ -196,6 +338,22 @@ app.get('/*', serveStatic({ root: './client/dist' }));
 
 // ─── Startup ─────────────────────────────────────────
 (async () => {
+  // 初始化项目
+  const projectStatus = (process.env.PROJECT_STATUS || 'developing') as ProjectStatus;
+  const projectName = process.env.PROJECT_NAME || '未命名项目';
+  const projectMountPath = process.env.PROJECT_MOUNT_PATH || '';
+
+  dbManager.upsertProject('default', projectName, projectMountPath, projectStatus);
+  console.log(`✅ Project initialized: ${projectName} (${projectStatus})`);
+
+  if (projectMountPath) {
+    await Bun.write(
+      join(process.cwd(), 'agent', 'data', 'PROJECT_MOUNT.MD'),
+      `# Project Documents\n\n- **${projectName}**: \`${projectMountPath}\`\n`
+    );
+    console.log('✅ PROJECT_MOUNT.MD generated');
+  }
+
   // Load actions and listeners
   const templates = await actionsManager.loadAllTemplates();
   console.log(`✅ Loaded ${templates.length} action template(s)`);

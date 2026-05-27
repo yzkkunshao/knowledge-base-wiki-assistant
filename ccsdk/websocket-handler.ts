@@ -6,6 +6,7 @@ import type { UIStateManager } from "./ui-state-manager";
 import type { ComponentManager } from "./component-manager";
 import { AIClient } from "./ai-client";
 import { DATABASE_PATH } from "../database/config";
+import { getPromptForStatus } from "./prompt-loader";
 
 export class WebSocketHandler {
   private db: Database;
@@ -16,6 +17,7 @@ export class WebSocketHandler {
   private componentManager?: ComponentManager;
   private aiClient: AIClient;
   private clientIdCounter = 0;
+  private projectStatus: string = process.env.PROJECT_STATUS || 'developing';
 
   constructor(
     dbPath: string,
@@ -34,6 +36,7 @@ export class WebSocketHandler {
         id TEXT PRIMARY KEY,
         sdk_session_id TEXT,
         message_count INTEGER DEFAULT 0,
+        share_token TEXT UNIQUE,
         created_at TEXT DEFAULT (datetime('now')),
         updated_at TEXT DEFAULT (datetime('now'))
       )
@@ -195,7 +198,8 @@ export class WebSocketHandler {
   private getOrCreateSession(sessionId: string): Session {
     let session = this.sessions.get(sessionId);
     if (!session) {
-      session = new Session(sessionId, this.db, this.actionsManager);
+      const prompt = getPromptForStatus(this.projectStatus as any);
+      session = new Session(sessionId, this.db, this.actionsManager, prompt);
       this.sessions.set(sessionId, session);
 
       this.db.run(
@@ -299,6 +303,21 @@ export class WebSocketHandler {
 
   public getActionsManager(): ActionsManager | undefined {
     return this.actionsManager;
+  }
+
+  setProjectStatus(status: string) {
+    this.projectStatus = status;
+  }
+
+  public broadcast(message: any) {
+    const messageStr = JSON.stringify(message);
+    for (const client of this.clients.values()) {
+      try {
+        client.send(messageStr);
+      } catch {
+        // client disconnected
+      }
+    }
   }
 
   public broadcastListenerLog(log: any) {

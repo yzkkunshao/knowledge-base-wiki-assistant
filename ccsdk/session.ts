@@ -13,12 +13,14 @@ export class Session {
   private aiClient: AIClient;
   private sdkSessionId: string | null = null;
   private actionsManager?: ActionsManager;
+  private appendSystemPrompt?: string;
 
-  constructor(id: string, db: Database, actionsManager?: ActionsManager) {
+  constructor(id: string, db: Database, actionsManager?: ActionsManager, appendSystemPrompt?: string) {
     this.id = id;
     this.db = db;
     this.aiClient = new AIClient();
     this.actionsManager = actionsManager;
+    this.appendSystemPrompt = appendSystemPrompt;
   }
 
   async addUserMessage(content: string): Promise<void> {
@@ -31,9 +33,13 @@ export class Session {
 
     this.queryPromise = (async () => {
       try {
-        const options = this.sdkSessionId
+        const options: any = this.sdkSessionId
           ? { resume: this.sdkSessionId }
           : {};
+
+        if (this.appendSystemPrompt) {
+          options.appendSystemPrompt = this.appendSystemPrompt;
+        }
 
         for await (const message of this.aiClient.queryStream(content, options)) {
           this.broadcastToSubscribers(message);
