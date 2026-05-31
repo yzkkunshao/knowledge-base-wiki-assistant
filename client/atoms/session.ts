@@ -1,4 +1,5 @@
 import { atom } from 'jotai';
+import { ActionInstance } from './actions';
 
 export interface Message {
   id: string;
@@ -6,17 +7,6 @@ export interface Message {
   content: string;
   timestamp: string;
   actions?: ActionInstance[];
-}
-
-export interface ActionInstance {
-  instanceId: string;
-  templateId: string;
-  label: string;
-  description?: string;
-  params: Record<string, any>;
-  style?: 'primary' | 'secondary' | 'danger';
-  sessionId: string;
-  createdAt: string;
 }
 
 export const messagesAtom = atom<Message[]>([]);

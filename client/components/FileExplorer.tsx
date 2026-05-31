@@ -1,12 +1,15 @@
 import React, { useEffect, useCallback } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
-import { fileListAtom, currentFileAtom, currentFileContentAtom, expandedDirsAtom } from '../atoms/fileExplorer';
+import { Typography, Spin } from 'antd';
+import { fileListAtom, currentFileAtom, currentFileContentAtom, expandedDirsAtom, isLoadingFileAtom, isBinaryFileAtom } from '../atoms/fileExplorer';
 import FileTree from './FileTree';
 
 export default function FileExplorer() {
   const [files, setFiles] = useAtom(fileListAtom);
   const [currentFile, setCurrentFile] = useAtom(currentFileAtom);
   const setContent = useSetAtom(currentFileContentAtom);
+  const setIsLoadingFile = useSetAtom(isLoadingFileAtom);
+  const setIsBinaryFile = useSetAtom(isBinaryFileAtom);
   const setExpandedDirs = useSetAtom(expandedDirsAtom);
 
   // 加载文件列表
@@ -32,7 +35,22 @@ export default function FileExplorer() {
 
   // 点击文件：加载内容
   const handleFileClick = useCallback(async (filePath: string) => {
+    // 检查二进制文件
+    const ext = '.' + filePath.split('.').pop()?.toLowerCase();
+    const BINARY_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.bmp', '.webp', '.woff', '.woff2', '.ttf', '.eot', '.zip', '.gz', '.tar', '.mp3', '.mp4', '.wav', '.avi', '.mov', '.pdf', '.exe', '.dll', '.bin', '.dat'];
+    const isBinary = BINARY_EXTENSIONS.includes(ext);
+
     setCurrentFile(filePath);
+    setIsBinaryFile(isBinary);
+
+    if (isBinary) {
+      setContent('');
+      setIsLoadingFile(false);
+      return;
+    }
+
+    setIsLoadingFile(true);
+    setContent('');
     try {
       const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
       const res = await fetch(`/api/files/${encodedPath}`);
@@ -40,16 +58,18 @@ export default function FileExplorer() {
       setContent(content);
     } catch {
       setContent('');
+    } finally {
+      setIsLoadingFile(false);
     }
-  }, [setCurrentFile, setContent]);
+  }, [setCurrentFile, setContent, setIsLoadingFile, setIsBinaryFile]);
 
   return (
-    <div className="file-explorer">
-      <div className="explorer-header">文件目录</div>
+    <div>
+      <Typography.Title level={5} style={{ margin: '8px 12px', fontSize: 13 }}>文件目录</Typography.Title>
       {files.length > 0 ? (
         <FileTree files={files} onFileClick={handleFileClick} />
       ) : (
-        <p className="empty-state">加载中...</p>
+        <div style={{ textAlign: 'center', padding: 20 }}><Spin tip="加载中..." /></div>
       )}
     </div>
   );

@@ -73,6 +73,31 @@ export class DatabaseManager {
         updated_at TEXT DEFAULT (datetime('now'))
       )
     `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS component_instances (
+        instance_id TEXT PRIMARY KEY,
+        component_id TEXT NOT NULL,
+        state_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS messages (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        metadata TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)
+    `);
   }
 
   getProject(id: string): { id: string; name: string; mount_path: string; status: string; created_at: string; updated_at: string } | undefined {
@@ -108,5 +133,88 @@ export class DatabaseManager {
 
   getDatabase(): Database {
     return this.db;
+  }
+
+  // ─── Component Instance Methods ────────────────────
+
+  registerComponentInstance(instance: { instanceId: string; componentId: string; stateId: string; sessionId: string }): void {
+    this.db.run(
+      'INSERT INTO component_instances (instance_id, component_id, state_id, session_id) VALUES (?, ?, ?, ?) ON CONFLICT(instance_id) DO UPDATE SET component_id=?, state_id=?, session_id=?',
+      [instance.instanceId, instance.componentId, instance.stateId, instance.sessionId, instance.componentId, instance.stateId, instance.sessionId]
+    );
+  }
+
+  getComponentInstancesBySession(sessionId: string): any[] {
+    return this.db.query('SELECT * FROM component_instances WHERE session_id = ?').all(sessionId);
+  }
+
+  pruneOldComponentInstances(daysOld: number): void {
+    this.db.run(
+      "DELETE FROM component_instances WHERE created_at < datetime('now', ? || ' days)",
+      [`-${daysOld}`]
+    );
+  }
+
+  // ─── UI State Methods ──────────────────────────────
+
+  getUIState(stateId: string): any | null {
+    return this.db.query('SELECT * FROM ui_states WHERE state_id = ?').get(stateId);
+  }
+
+  setUIState(stateId: string, data: any): void {
+    const jsonStr = typeof data === 'string' ? data : JSON.stringify(data);
+    this.db.run(
+      'INSERT INTO ui_states (state_id, data, updated_at) VALUES (?, ?, datetime(\'now\')) ON CONFLICT(state_id) DO UPDATE SET data=?, updated_at=datetime(\'now\')',
+      [stateId, jsonStr, jsonStr]
+    );
+  }
+
+  listUIStates(): Array<{ stateId: string; updatedAt: string }> {
+    return this.db.query('SELECT state_id as stateId, updated_at as updatedAt FROM ui_states ORDER BY updated_at DESC').all() as any;
+  }
+
+  deleteUIState(stateId: string): void {
+    this.db.run('DELETE FROM ui_states WHERE state_id = ?', [stateId]);
+  }
+
+  // ─── Message Methods ────────────────────────────────
+
+  insertMessage(msg: { id: string; sessionId: string; role: string; content: string; metadata?: string }): void {
+    this.db.run(
+      'INSERT OR IGNORE INTO messages (id, session_id, role, content, metadata) VALUES (?, ?, ?, ?, ?)',
+      [msg.id, msg.sessionId, msg.role, msg.content, msg.metadata ?? null]
+    );
+  }
+
+  getMessagesBySession(sessionId: string): Array<{ id: string; sessionId: string; role: string; content: string; metadata: string | null; createdAt: string }> {
+    return this.db.query('SELECT id, session_id as sessionId, role, content, metadata, created_at as createdAt FROM messages WHERE session_id = ? ORDER BY created_at ASC').all(sessionId) as any;
+  }
+
+  copyMessages(fromSessionId: string, toSessionId: string): void {
+    const messages = this.db.query('SELECT id, role, content, metadata, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC').all(fromSessionId) as any[];
+    for (const msg of messages) {
+      const newId = `${msg.id}_fork_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      this.db.run(
+        'INSERT INTO messages (id, session_id, role, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [newId, toSessionId, msg.role, msg.content, msg.metadata, msg.created_at]
+      );
+    }
+  }
+
+  // ─── Session Share/Fork Methods ──────────────────────
+
+  updateSdkSessionId(sessionId: string, sdkSessionId: string): void {
+    this.db.run('UPDATE sessions SET sdk_session_id = ? WHERE id = ?', [sdkSessionId, sessionId]);
+  }
+
+  getSessionByShareToken(token: string): { id: string; sdkSessionId: string; shareToken: string; forkedFrom: string | null; createdAt: string } | undefined {
+    return this.db.query('SELECT id, sdk_session_id as sdkSessionId, share_token as shareToken, forked_from as forkedFrom, created_at as createdAt FROM sessions WHERE share_token = ?').get(token) as any;
+  }
+
+  createForkSession(newSessionId: string, sdkSessionId: string | null, forkedFrom: string): void {
+    this.db.run(
+      'INSERT INTO sessions (id, sdk_session_id, forked_from) VALUES (?, ?, ?)',
+      [newSessionId, sdkSessionId, forkedFrom]
+    );
   }
 }

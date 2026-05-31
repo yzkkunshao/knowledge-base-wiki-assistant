@@ -1,4 +1,4 @@
-import React from 'react';
+import { Badge, Typography } from 'antd';
 import { useAtomValue } from 'jotai';
 import { listenersAtom, isWatchingAtom } from '../atoms/listeners';
 
@@ -8,11 +8,10 @@ export default function ListenerStatus() {
   const activeCount = listeners.filter(l => l.enabled).length;
 
   return (
-    <span className="listener-status" title={`${activeCount}/${listeners.length} listeners active`}>
-      <span className={`status-dot ${isWatching ? 'active' : 'idle'}`} />
-      {activeCount > 0
-        ? `Listeners: ${activeCount} active`
-        : 'No listeners'}
-    </span>
+    <Badge count={activeCount} offset={[4, 0]} title={`${activeCount}/${listeners.length} listeners active`}>
+      <Typography.Text style={{ fontSize: 12 }}>
+        {isWatching ? '监听中' : '空闲'}
+      </Typography.Text>
+    </Badge>
   );
 }

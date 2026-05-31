@@ -7,6 +7,7 @@ import type { ComponentManager } from "./component-manager";
 import { AIClient } from "./ai-client";
 import { DATABASE_PATH } from "../database/config";
 import { getPromptForStatus } from "./prompt-loader";
+import { DatabaseManager } from "../database/database-manager";
 
 export class WebSocketHandler {
   private db: Database;
@@ -38,10 +39,18 @@ export class WebSocketHandler {
         sdk_session_id TEXT,
         message_count INTEGER DEFAULT 0,
         share_token TEXT UNIQUE,
+        forked_from TEXT,
         created_at TEXT DEFAULT (datetime('now')),
         updated_at TEXT DEFAULT (datetime('now'))
       )
     `);
+
+    // Migration: add forked_from column if missing (existing databases)
+    try {
+      this.db.run('ALTER TABLE sessions ADD COLUMN forked_from TEXT');
+    } catch {
+      // Column already exists, ignore
+    }
   }
 
   // ─── WebSocket lifecycle ───────────────────────────
@@ -122,6 +131,15 @@ export class WebSocketHandler {
     if (msg.newConversation) {
       session.endConversation();
     }
+
+    // Persist user message
+    const dbManager = DatabaseManager.getInstance();
+    dbManager.insertMessage({
+      id: `user_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+      sessionId: sessionId,
+      role: 'user',
+      content: msg.content,
+    });
 
     // 回显用户消息，确保聊天面板可见
     ws.send(JSON.stringify({

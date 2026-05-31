@@ -59,17 +59,17 @@ async function getFileTree(codebaseId: string): Promise<any[]> {
   const codebases = getCodebases();
   const codebase = codebases.find(c => c.id === codebaseId);
   if (!codebase) return [];
+  const codebasePath = codebase.path;
 
   async function readDirRecursive(dirPath: string): Promise<any[]> {
     const entries = await readdir(dirPath, { withFileTypes: true });
     const result: any[] = [];
 
     for (const entry of entries) {
-      // Skip hidden directories and feedbacks/
       if (entry.name.startsWith('.') || entry.name === 'feedbacks') continue;
 
       const fullPath = join(dirPath, entry.name);
-      const relativePath = relative(codebase.path, fullPath);
+      const relativePath = relative(codebasePath, fullPath);
 
       if (entry.isDirectory()) {
         const children = await readDirRecursive(fullPath);
@@ -125,14 +125,15 @@ const { upgradeWebSocket, websocket } = createBunWebSocket();
 
 // WebSocket upgrade
 app.get('/ws', upgradeWebSocket((c) => ({
-  onOpen(event: any, ws: WSClient) {
-    wsHandler.onOpen(ws);
+  onOpen(_evt: Event, ws: any) {
+    const client = ws as WSClient;
+    wsHandler.onOpen(client);
   },
-  onMessage(event: any, ws: WSClient) {
-    wsHandler.onMessage(ws, event.data as string);
+  onMessage(_event: any, ws: any) {
+    wsHandler.onMessage(ws as WSClient, (_event as any).data as string);
   },
-  onClose(event: any, ws: WSClient) {
-    wsHandler.onClose(ws);
+  onClose(_event: any, ws: any) {
+    wsHandler.onClose(ws as WSClient);
   },
 })));
 
@@ -353,14 +354,49 @@ app.post('/api/sessions/:id/share', (c) => {
 
 app.get('/api/shared/:token', (c) => {
   const token = c.req.param('token');
-  const db = dbManager.getDatabase();
-  const session = db.query('SELECT * FROM sessions WHERE share_token = ?').get(token) as any;
+  const session = dbManager.getSessionByShareToken(token);
   if (!session) return c.json({ error: 'Session not found' }, 404);
+
+  const messages = dbManager.getMessagesBySession(session.id);
 
   return c.json({
     sessionId: session.id,
-    createdAt: session.created_at,
+    sdkSessionId: session.sdkSessionId,
+    forkedFrom: session.forkedFrom,
+    createdAt: session.createdAt,
+    messages: messages.map(m => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      metadata: m.metadata,
+      createdAt: m.createdAt,
+    })),
   });
+});
+
+app.post('/api/shared/:token/fork', (c) => {
+  const token = c.req.param('token');
+  const originalSession = dbManager.getSessionByShareToken(token);
+  if (!originalSession) return c.json({ error: 'Session not found' }, 404);
+
+  const newSessionId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+  dbManager.createForkSession(newSessionId, originalSession.sdkSessionId, originalSession.id);
+  dbManager.copyMessages(originalSession.id, newSessionId);
+  const messages = dbManager.getMessagesBySession(newSessionId);
+
+  return c.json({
+    newSessionId,
+    sdkSessionId: originalSession.sdkSessionId,
+    forkedFrom: originalSession.id,
+    messages: messages.map(m => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      metadata: m.metadata,
+      createdAt: m.createdAt,
+    })),
+  }, 201);
 });
 
 app.get('/api/sessions/:id', (c) => {

@@ -1,5 +1,7 @@
-import React, { useCallback } from 'react';
-import { useAtom } from 'jotai';
+import React from 'react';
+import { Tree } from 'antd';
+import { FolderOutlined, FileOutlined } from '@ant-design/icons';
+import { useAtom, useAtomValue } from 'jotai';
 import { currentFileAtom, expandedDirsAtom } from '../atoms/fileExplorer';
 
 interface TreeNode { name: string; path: string; isDir: boolean; children: TreeNode[]; }
@@ -24,49 +26,15 @@ function buildTree(files: string[]): TreeNode[] {
   return root;
 }
 
-function TreeNodeItem({ item, depth, onFileClick }: {
-  item: TreeNode;
-  depth: number;
-  onFileClick: (path: string) => void;
-}) {
-  const [currentFile] = useAtom(currentFileAtom);
-  const [expandedDirs, setExpandedDirs] = useAtom(expandedDirsAtom);
-  const isExpanded = expandedDirs.has(item.path);
-
-  const toggleDir = useCallback(() => {
-    setExpandedDirs((prev: Set<string>) => {
-      const next = new Set<string>(prev);
-      if (next.has(item.path)) next.delete(item.path);
-      else next.add(item.path);
-      return next;
-    });
-  }, [item.path, setExpandedDirs]);
-
-  if (item.isDir) {
-    return (
-      <div>
-        <div className="tree-dir" style={{ paddingLeft: 12 + depth * 16 }} onClick={toggleDir}>
-          <span className="tree-arrow">{isExpanded ? '▾' : '▸'}</span>
-          <span className="tree-icon">📁</span>
-          <span className="tree-name">{item.name}</span>
-        </div>
-        {isExpanded && item.children.map(child => (
-          <TreeNodeItem key={child.path} item={child} depth={depth + 1} onFileClick={onFileClick} />
-        ))}
-      </div>
-    );
+function findNodeByPath(nodes: TreeNode[], path: string): TreeNode | undefined {
+  for (const node of nodes) {
+    if (node.path === path) return node;
+    if (node.children.length > 0) {
+      const found = findNodeByPath(node.children, path);
+      if (found) return found;
+    }
   }
-
-  return (
-    <div
-      className={`tree-file ${currentFile === item.path ? 'active' : ''}`}
-      style={{ paddingLeft: 12 + depth * 16 + 16 }}
-      onClick={() => onFileClick(item.path)}
-    >
-      <span className="tree-icon">📄</span>
-      <span className="tree-name">{item.name}</span>
-    </div>
-  );
+  return undefined;
 }
 
 interface Props {
@@ -75,12 +43,37 @@ interface Props {
 }
 
 export default function FileTree({ files, onFileClick }: Props) {
+  const currentFile = useAtomValue(currentFileAtom);
+  const [expandedDirs, setExpandedDirs] = useAtom(expandedDirsAtom);
+
   const tree = buildTree(files);
+
+  const treeData = tree.map(node => convertNode(node));
+
   return (
-    <div className="file-tree">
-      {tree.map(item => (
-        <TreeNodeItem key={item.path} item={item} depth={0} onFileClick={onFileClick} />
-      ))}
-    </div>
+    <Tree
+      treeData={treeData}
+      selectedKeys={currentFile ? [currentFile] : []}
+      expandedKeys={[...expandedDirs]}
+      onSelect={(keys) => {
+        if (keys.length === 0) return;
+        const key = keys[0] as string;
+        const node = findNodeByPath(tree, key);
+        if (node && !node.isDir) {
+          onFileClick(key);
+        }
+      }}
+      onExpand={(keys) => setExpandedDirs(new Set(keys as string[]))}
+    />
   );
+}
+
+function convertNode(node: TreeNode): import('antd').TreeDataNode {
+  return {
+    key: node.path,
+    title: node.name,
+    isLeaf: !node.isDir,
+    icon: node.isDir ? <FolderOutlined /> : <FileOutlined />,
+    children: node.isDir ? node.children.map(convertNode) : undefined,
+  };
 }
