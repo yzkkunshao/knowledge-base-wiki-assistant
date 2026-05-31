@@ -19,7 +19,7 @@ export function ShareButton() {
       const res = await fetch(`/api/sessions/${sessionId}/share`, { method: 'POST' });
       if (!res.ok) throw new Error(`分享失败: ${res.status}`);
       const data = await res.json();
-      const url = `${window.location.origin}/shared/${data.shareToken}`;
+      const url = `${window.location.origin}${window.location.pathname}#/shared/${data.shareToken}`;
       setShareUrl(url);
     } catch (err) {
       showError(err instanceof Error ? err.message : '分享失败，请稍后重试', 'api');

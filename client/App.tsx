@@ -1,11 +1,14 @@
-import React, { useEffect, useCallback } from 'react';
-import { useSetAtom } from 'jotai';
-import { messagesAtom } from './atoms/session';
+import React, { useEffect, useCallback, useState } from 'react';
+import { useSetAtom, useAtomValue } from 'jotai';
+import { messagesAtom, type Message } from './atoms/session';
 import { projectStatusAtom } from './atoms/project';
+import { themeModeAtom } from './atoms/theme';
 import { useWebSocket } from './hooks/useWebSocket';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import FileExplorer from './components/FileExplorer';
 import DocumentViewer from './components/DocumentViewer';
 import ChatPanel from './components/ChatPanel';
+import ResizeHandle from './components/ResizeHandle';
 import { ProjectStatusBadge } from './components/ProjectStatusBadge';
 import { ShareButton } from './components/ShareButton';
 import ListenerStatus from './components/ListenerStatus';
@@ -16,6 +19,11 @@ export default function App() {
   const { send, sessionId } = useWebSocket();
   const setMessages = useSetAtom(messagesAtom);
   const setProjectStatus = useSetAtom(projectStatusAtom);
+  const setThemeMode = useSetAtom(themeModeAtom);
+  const themeMode = useAtomValue(themeModeAtom);
+  const [showSidebar, setShowSidebar] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(220);
+  useKeyboardShortcuts();
 
   useEffect(() => {
     fetch('/api/project')
@@ -25,6 +33,25 @@ export default function App() {
       })
       .catch(() => {});
   }, [setProjectStatus]);
+
+  useEffect(() => {
+    const forkContext = sessionStorage.getItem('fork_context');
+    if (forkContext) {
+      sessionStorage.removeItem('fork_context');
+      try {
+        const { messages: forkMessages } = JSON.parse(forkContext);
+        const loadedMessages: Message[] = forkMessages.map((m: any) => ({
+          id: m.id,
+          type: m.role === 'user' ? 'user' as const : m.role === 'assistant' ? 'assistant' as const : 'system' as const,
+          content: m.content,
+          timestamp: m.createdAt,
+        }));
+        setMessages(loadedMessages);
+      } catch (e) {
+        console.error('Failed to load fork context:', e);
+      }
+    }
+  }, [setMessages]);
 
   const handleSendMessage = useCallback((content: string) => {
     send({
@@ -60,21 +87,34 @@ export default function App() {
           <StarFilled style={{ color: '#1677ff', marginRight: 6 }} />
           知识库问答
         </span>
+        <button className="sidebar-toggle" onClick={() => setShowSidebar(prev => !prev)} aria-label="切换文件目录">☰</button>
         <div style={{ flex: 1 }} />
+        <button
+          onClick={() => {
+            const next = themeMode === 'dark' ? 'light' : 'dark';
+            localStorage.setItem('theme-mode', next);
+            setThemeMode(next);
+          }}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '16px' }}
+          aria-label="切换主题"
+        >
+          {themeMode === 'dark' ? '☀️' : '🌙'}
+        </button>
         <ProjectStatusBadge />
         <ListenerStatus />
         <ShareButton />
       </div>
 
-      {/* 三栏布局 */}
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        <div style={{ width: 220, borderRight: '1px solid #f0f0f0', overflowY: 'auto', flexShrink: 0 }}>
+      <div className="layout-container">
+        <div className={`sidebar-panel${showSidebar ? ' open' : ''}`} style={{ width: sidebarWidth }}>
           <FileExplorer />
         </div>
-        <div style={{ flex: 1, borderRight: '1px solid #f0f0f0', overflow: 'hidden' }}>
+        {showSidebar && <div className="sidebar-overlay" onClick={() => setShowSidebar(false)} />}
+        <ResizeHandle onResize={setSidebarWidth} />
+        <div className="document-panel">
           <DocumentViewer />
         </div>
-        <div style={{ flex: '1 1 480px', minWidth: 400, overflow: 'hidden' }}>
+        <div className="chat-panel">
           <ChatPanel onSendMessage={handleSendMessage} onExecuteAction={handleExecuteAction} />
         </div>
       </div>
