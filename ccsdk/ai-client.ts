@@ -12,13 +12,19 @@ export interface AIQueryOptions {
   mcpServers?: any;
   hooks?: any;
   resume?: string;
-  settingSources?: string[];
+  settingSources?: ('user' | 'project' | 'local')[];
+  /** 开启调试模式，打印每轮 AI 输入输出的完整提示词 */
+  debugLog?: boolean;
+  [key: string]: unknown;
 }
 
 export class AIClient {
   private defaultOptions: AIQueryOptions;
 
+  private debugLog: boolean;
+
   constructor(options?: Partial<AIQueryOptions>) {
+    this.debugLog = options?.debugLog ?? false;
     this.defaultOptions = {
       maxTurns: 100,
       cwd: path.join(process.cwd(), 'agent'),
@@ -65,8 +71,45 @@ export class AIClient {
               }
             ]
           }
+        ],
+        PostToolUse: [
+          {
+            hooks: [
+              async (input: any): Promise<HookJSONOutput> => {
+                if (this.debugLog) {
+                  console.log('\n' + '='.repeat(80));
+                  console.log(`[DEBUG] PostToolUse | tool: ${input.tool_name}`);
+                  console.log(`[DEBUG]   input:  ${JSON.stringify(input.tool_input, null, 2)?.slice(0, 2000)}`);
+                  console.log(`[DEBUG]   output: ${JSON.stringify(input.tool_response, null, 2)?.slice(0, 2000)}`);
+                  console.log('='.repeat(80));
+                }
+                return { continue: true };
+              }
+            ]
+          }
+        ],
+        UserPromptSubmit: [
+          {
+            hooks: [
+              async (input: any): Promise<HookJSONOutput> => {
+                if (this.debugLog) {
+                  console.log('\n' + '▼'.repeat(40));
+                  console.log(`[DEBUG] UserPromptSubmit | prompt:\n${input.prompt}`);
+                  console.log('▼'.repeat(40));
+                }
+                return { continue: true };
+              }
+            ]
+          }
         ]
       },
+      stderr: this.debugLog ? (data: string) => {
+        const trimmed = data.trim();
+        if (trimmed) {
+          console.log(`[SDK stderr] ${trimmed}`);
+        }
+      } : undefined,
+      includePartialMessages: this.debugLog,
       ...options
     };
   }

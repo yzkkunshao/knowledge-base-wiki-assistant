@@ -163,3 +163,78 @@ export interface ProjectStatusChangeEventData {
   timestamp: string;
   triggeredBy?: string;
 }
+
+// ============================================================
+// Action log types
+// ============================================================
+
+/**
+ * Action log entry for audit trail
+ */
+export interface ActionLogEntry {
+  timestamp: string;
+  instanceId: string;
+  templateId: string;
+  sessionId: string;
+  params: Record<string, any>;
+  result: ActionResult;
+  duration: number;
+  error?: string;
+}
+
+// ============================================================
+// Component types
+// ============================================================
+
+/**
+ * Component template definition (from .ts file)
+ */
+export interface ComponentTemplate {
+  id: string;
+  stateId: string;
+  name?: string;
+  description?: string;
+  [key: string]: any;
+}
+
+/**
+ * Component instance (created at runtime)
+ */
+export interface ComponentInstance {
+  instanceId: string;
+  componentId: string;
+  stateId: string;
+  sessionId: string;
+  createdAt: string;
+  [key: string]: any;
+}
+
+/**
+ * Component module (what .ts files export)
+ */
+export interface ComponentModule {
+  config: ComponentTemplate;
+  handler?: Function;
+}
+
+// ============================================================
+// UI State types
+// ============================================================
+
+/**
+ * UI state template definition (from .ts file)
+ */
+export interface UIStateTemplate<T = any> {
+  id: string;
+  initialState: T;
+  name?: string;
+  description?: string;
+  [key: string]: any;
+}
+
+/**
+ * UI state module (what .ts files export)
+ */
+export interface UIStateModule {
+  config: UIStateTemplate;
+}

@@ -1,5 +1,3 @@
-import { atom } from 'jotai';
-
 export interface ActionInstance {
   instanceId: string;
   templateId: string;
@@ -10,5 +8,3 @@ export interface ActionInstance {
   sessionId: string;
   createdAt: string;
 }
-
-export const actionInstancesAtom = atom<ActionInstance[]>([]);

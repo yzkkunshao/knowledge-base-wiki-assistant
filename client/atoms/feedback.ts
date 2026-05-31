@@ -11,5 +11,3 @@ export interface Feedback {
 }
 
 export const feedbacksAtom = atom<Feedback[]>([]);
-export const selectedFeedbackAtom = atom<string | null>(null);
-export const showFeedbackFormAtom = atom(false);

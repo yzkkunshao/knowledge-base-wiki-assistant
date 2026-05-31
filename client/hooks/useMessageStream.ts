@@ -55,7 +55,9 @@ export function useMessageStream() {
 
   const trimMessages = useCallback((msgs: Message[]): Message[] => {
     if (msgs.length > MESSAGE_LIMIT) {
-      return msgs.slice(-MESSAGE_LIMIT);
+      const first = msgs[0];
+      const rest = msgs.slice(-(MESSAGE_LIMIT - 1));
+      return [first, ...rest];
     }
     return msgs;
   }, []);
@@ -202,7 +204,7 @@ export function useMessageStream() {
           }));
 
           setIsWatchingRef.current(true);
-          resetWatchingTimerRef.current();
+          resetWatchingTimerRef.current?.();
           break;
         }
 
@@ -225,6 +227,46 @@ export function useMessageStream() {
         case 'session_shared':
           console.log('Session shared:', msg.shareToken);
           break;
+
+        case 'tool_use': {
+          setMessagesRef.current((prev: Message[]) => {
+            const updated = [
+              ...prev,
+              {
+                id: `tool_${Date.now()}`,
+                type: 'system' as const,
+                content: `🔧 使用工具: ${msg.toolName || 'unknown'}`,
+                timestamp: new Date().toISOString(),
+              },
+            ];
+            return trimMessages(updated);
+          });
+          break;
+        }
+
+        case 'tool_result': {
+          const resultContent = typeof msg.content === 'string'
+            ? msg.content
+            : Array.isArray(msg.content)
+              ? msg.content.map((c: any) => typeof c === 'string' ? c : c.text || JSON.stringify(c)).join('\n')
+              : JSON.stringify(msg.content);
+
+          setMessagesRef.current((prev: Message[]) => {
+            const updated = [
+              ...prev,
+              {
+                id: `result_${Date.now()}`,
+                type: 'system' as const,
+                content: msg.isError
+                  ? `❌ 工具执行失败: ${resultContent}`
+                  : `✅ 工具执行完成: ${resultContent}`,
+                timestamp: new Date().toISOString(),
+              },
+            ];
+            return trimMessages(updated);
+          });
+          break;
+        }
 
         case 'error':
           console.error('Server error:', msg.error);

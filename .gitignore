@@ -3,3 +3,9 @@ dist/
 data/*.db
 logs/
 .env
+tailscale.sh
+
+.claude
+.playwright-mcp
+.sisyphus
+__pycache__

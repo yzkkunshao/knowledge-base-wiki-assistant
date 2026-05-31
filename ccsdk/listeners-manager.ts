@@ -101,13 +101,17 @@ export class ListenersManager {
 
   async watchListeners(onChange: (listeners: ListenerModule[]) => void) {
     try {
-      const watcher = watch(this.listenersPath, { persistent: true }, async (eventType, filename) => {
-        if (!filename || !filename.endsWith('.ts')) return;
+      const watcher = watch(this.listenersPath);
 
-        console.log(`[ListenersManager] Listener file ${eventType}: ${filename}`);
-        await this.loadAllListeners();
-        onChange(this.getAllListeners());
-      });
+      (async () => {
+        for await (const event of watcher) {
+          if (!event.filename?.endsWith('.ts')) continue;
+
+          console.log(`[ListenersManager] Listener file changed: ${event.filename}`);
+          await this.loadAllListeners();
+          onChange(this.getAllListeners());
+        }
+      })();
 
       this.watchers.set('listeners', watcher);
       console.log('[ListenersManager] Watching for listener file changes');
@@ -121,23 +125,24 @@ export class ListenersManager {
   async startFileWatcher(codebasePaths: string[]) {
     for (const codebasePath of codebasePaths) {
       try {
-        const watcher = watch(codebasePath, { recursive: true, persistent: true },
-          async (eventType, filename) => {
-            if (!filename) return;
+        const watcher = watch(codebasePath);
+
+        (async () => {
+          for await (const event of watcher) {
+            if (!event.filename) continue;
 
             const codebaseId = this.getCodebaseIdFromPath(codebasePath);
 
-            // Debounce: skip rapid re-triggers
-            const event: FileChangeEventData = {
-              filePath: filename,
-              event: eventType === 'rename' ? 'rename' : 'change',
+            const changeEvent: FileChangeEventData = {
+              filePath: event.filename,
+              event: event.eventType === 'rename' ? 'rename' : 'change',
               codebaseId,
               timestamp: new Date().toISOString(),
             };
 
-            await this.checkEvent('file_changed', event);
+            await this.checkEvent('file_changed', changeEvent);
           }
-        );
+        })();
 
         this.watchers.set(`codebase_${codebasePath}`, watcher);
         console.log(`[ListenersManager] Watching codebase: ${codebasePath}`);
@@ -260,7 +265,7 @@ export class ListenersManager {
         };
 
         this.logWriter.appendLog(listener.config.id, logEntry);
-        this.logBroadcastCallback({ listenerId: listener.config.id, ...logEntry });
+        this.logBroadcastCallback(logEntry);
 
         console.log(`[ListenersManager] ${listener.config.id}: ${result.executed ? 'executed' : 'skipped'} (${executionTime}ms)`);
       } catch (error: any) {
